@@ -54,6 +54,7 @@ import {
   isDelegatedAppThread,
   ThreadId,
   type TurnItemId,
+  type OrchestrationV2HarnessInstructions,
 } from "@t3tools/contracts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
@@ -130,7 +131,7 @@ import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
+import { buildCodexHarnessContext } from "../../provider/CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
@@ -956,6 +957,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly models?: ReadonlyArray<ServerProviderModel>;
     readonly hasT3Mcp?: boolean;
     readonly agentFeedback?: AgentFeedbackMode;
+    readonly harnessInstructions?: OrchestrationV2HarnessInstructions;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
     readonly subscriptionSharing?: boolean;
@@ -1007,21 +1009,20 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
         { kind: "untrusted" as const, value: entry.text },
       ]),
     );
-    const t3Context =
-      input.hasT3Mcp === true
-        ? buildCodexAdditionalContext(
-            {
-              model: input.modelSelection.model,
-              reasoningEffort: effort ?? undefined,
-              agentFeedback: input.agentFeedback ?? "off",
-            },
-            {
-              browser: input.browserToolsAvailable ?? true,
-              device: input.deviceToolsAvailable ?? false,
-              nativeSubagents: input.subscriptionSharing !== true,
-            },
-          )
-        : undefined;
+    const t3Context = buildCodexHarnessContext({
+      harnessInstructions: input.harnessInstructions,
+      hasT3Mcp: input.hasT3Mcp === true,
+      runtime: {
+        model: input.modelSelection.model,
+        reasoningEffort: effort ?? undefined,
+        agentFeedback: input.agentFeedback ?? "off",
+      },
+      toolsAvailable: {
+        browser: input.browserToolsAvailable ?? true,
+        device: input.deviceToolsAvailable ?? false,
+        nativeSubagents: input.subscriptionSharing !== true,
+      },
+    });
     // Its own entry, so the folder list reaches the model without T3 Code's MCP tools too.
     const workspaceInstructions = buildWorkspaceInstructions(input.runtimePolicy);
     const workspaceContext =
@@ -8550,6 +8551,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               modelSelection: turnInput.modelSelection,
               hasT3Mcp: mcpSession !== undefined,
               agentFeedback: turnInput.agentFeedback ?? "off",
+              ...(turnInput.appThread.harnessInstructions === undefined
+                ? {}
+                : { harnessInstructions: turnInput.appThread.harnessInstructions }),
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               subscriptionSharing: adapterOptions.resolveRuntime !== undefined,

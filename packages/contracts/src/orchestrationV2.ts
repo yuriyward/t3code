@@ -577,6 +577,22 @@ export const ThreadGroup = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(80), Schema.isPattern(/^[^\p{Cc}]+$/u)),
 });
 export type ThreadGroup = typeof ThreadGroup.Type;
+const HARNESS_INSTRUCTIONS_CUSTOM_MAX_LENGTH = 16_000;
+
+/**
+ * T3 Code's own model instructions for a thread: `default` sends them, `none` sends none, and
+ * `custom` sends the caller's text in their place. T3 Code's tools stay available in every mode.
+ * Absent means `default`.
+ */
+export const OrchestrationV2HarnessInstructions = Schema.Union([
+  Schema.Struct({ mode: Schema.Literal("default") }),
+  Schema.Struct({ mode: Schema.Literal("none") }),
+  Schema.Struct({
+    mode: Schema.Literal("custom"),
+    text: TrimmedNonEmptyString.check(Schema.isMaxLength(HARNESS_INSTRUCTIONS_CUSTOM_MAX_LENGTH)),
+  }),
+]);
+export type OrchestrationV2HarnessInstructions = typeof OrchestrationV2HarnessInstructions.Type;
 
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
@@ -602,6 +618,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   /** Local branches from a previous move. The original child threads stay on the source. */
   movedSubagentBranches: Schema.optional(Schema.Array(GitRefName)),
+  harnessInstructions: Schema.optional(OrchestrationV2HarnessInstructions),
   lineage: OrchestrationV2AppThreadLineage,
   forkedFrom: Schema.NullOr(
     Schema.Union([
@@ -3707,6 +3724,7 @@ export const OrchestrationV2Command = Schema.Union([
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+    harnessInstructions: Schema.optional(OrchestrationV2HarnessInstructions),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({

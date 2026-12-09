@@ -1,4 +1,4 @@
-import type { AgentFeedbackMode } from "@t3tools/contracts";
+import type { AgentFeedbackMode, OrchestrationV2HarnessInstructions } from "@t3tools/contracts";
 import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
@@ -59,4 +59,52 @@ export function buildCodexAdditionalContext(
     },
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
   };
+}
+
+const splitByUtf8Bytes = (text: string, maxBytes: number): Array<string> => {
+  const chunks: Array<string> = [];
+  let chunk = "";
+  let chunkBytes = 0;
+  for (const char of text) {
+    const charBytes = Buffer.byteLength(char);
+    if (chunkBytes + charBytes > maxBytes) {
+      chunks.push(chunk);
+      chunk = "";
+      chunkBytes = 0;
+    }
+    chunk += char;
+    chunkBytes += charBytes;
+  }
+  chunks.push(chunk);
+  return chunks;
+};
+
+/**
+ * The thread's harness instructions as Codex context. `none` and `custom` replace every T3 Code
+ * section, tool guidance included; the T3 Code tools themselves stay available.
+ */
+export function buildCodexHarnessContext(input: {
+  readonly harnessInstructions: OrchestrationV2HarnessInstructions | undefined;
+  readonly hasT3Mcp: boolean;
+  readonly runtime: CodexRuntimeInfo;
+  readonly toolsAvailable: T3CodeToolAvailability;
+}): Record<string, V2TurnStartParams__AdditionalContextEntry> | undefined {
+  const harness = input.harnessInstructions;
+  switch (harness?.mode) {
+    case "none":
+      return undefined;
+    case "custom":
+      return Object.fromEntries(
+        splitByUtf8Bytes(harness.text, CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES).map(
+          (chunk, index) => [
+            `t3_code_custom_${String(index + 1).padStart(2, "0")}`,
+            { kind: "application" as const, value: chunk },
+          ],
+        ),
+      );
+    default:
+      return input.hasT3Mcp
+        ? buildCodexAdditionalContext(input.runtime, input.toolsAvailable)
+        : undefined;
+  }
 }
