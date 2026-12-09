@@ -15,6 +15,7 @@ import {
   type ModelSelection,
   NodeId,
   type OrchestrationV2AppThread,
+  type OrchestrationV2HarnessInstructions,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RuntimeRequest,
@@ -33,6 +34,7 @@ import {
   TurnItemId,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
+import { CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES } from "../../provider/CodexDeveloperInstructions.ts";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexReplay from "effect-codex-app-server/replay";
 import * as CodexError from "effect-codex-app-server/errors";
@@ -253,6 +255,56 @@ describe("CodexAdapterV2 runtime policy", () => {
         value: "Filtered to overdue",
       });
       assert.isDefined(withT3.additionalContext?.["t3_code_runtime"]);
+    }),
+  );
+
+  it.effect("replaces or drops T3 Code's own context by the thread's harness instructions", () =>
+    Effect.gen(function* () {
+      const build = (
+        harnessInstructions?: OrchestrationV2HarnessInstructions,
+        appContext: ReadonlyArray<{ readonly key: string; readonly text: string }> = [],
+      ) =>
+        CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId: "native-harness-instructions",
+          codexInput: [{ type: "text", text: "test" }],
+          runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          hasT3Mcp: true,
+          appContext,
+          ...(harnessInstructions === undefined ? {} : { harnessInstructions }),
+        });
+
+      for (const params of [yield* build(), yield* build({ mode: "default" })]) {
+        assert.includeMembers(Object.keys(params.additionalContext ?? {}), [
+          "t3_code_orchestration_01",
+          "t3_code_runtime",
+          "t3_code_tools",
+        ]);
+      }
+
+      assert.isUndefined((yield* build({ mode: "none" })).additionalContext);
+      const appContext = [{ key: "mcp_app_todos_list_todos_item-1", text: "Filtered to overdue" }];
+      assert.deepEqual((yield* build({ mode: "none" }, appContext)).additionalContext, {
+        "mcp_app_todos_list_todos_item-1": { kind: "untrusted", value: "Filtered to overdue" },
+      });
+
+      const custom = yield* build({ mode: "custom", text: "Cite files by relative path." });
+      assert.deepEqual(custom.additionalContext, {
+        t3_code_custom_01: { kind: "application", value: "Cite files by relative path." },
+      });
+      // Codex truncates entries over its cap, so long text is split in order without loss.
+      const long = "Ä".repeat(CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES);
+      const split = (yield* build({ mode: "custom", text: long })).additionalContext ?? {};
+      assert.deepEqual(Object.keys(split), ["t3_code_custom_01", "t3_code_custom_02"]);
+      for (const entry of Object.values(split)) {
+        assert.isAtMost(Buffer.byteLength(entry.value), CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES);
+      }
+      assert.equal(
+        Object.values(split)
+          .map((entry) => entry.value)
+          .join(""),
+        long,
+      );
     }),
   );
 });

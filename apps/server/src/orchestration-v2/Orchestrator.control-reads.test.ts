@@ -1658,6 +1658,41 @@ it.effect("replays a thread.create receipt without changing the thread", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("keeps a thread's harness instructions from thread.create", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const create = (threadId: ThreadId) =>
+      ({
+        type: "thread.create",
+        commandId: CommandId.make(`create:${threadId}`),
+        threadId,
+        projectId: ProjectId.make("project:harness-instructions"),
+        title: "Harness instructions",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      }) as const;
+    const custom = ThreadId.make("thread:harness-custom");
+    const plain = ThreadId.make("thread:harness-default");
+    yield* orchestrator.dispatch({
+      ...create(custom),
+      harnessInstructions: { mode: "custom", text: "Cite files by relative path." },
+    });
+    yield* orchestrator.dispatch(create(plain));
+
+    assert.deepEqual((yield* projections.getThread(custom)).harnessInstructions, {
+      mode: "custom",
+      text: "Cite files by relative path.",
+    });
+    assert.isUndefined((yield* projections.getThread(plain)).harnessInstructions);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("explicit settle clears snooze atomically and stays idempotent after re-snoozing", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

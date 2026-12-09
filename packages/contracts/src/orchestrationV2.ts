@@ -442,6 +442,23 @@ const LenientThreadOpens = Schema.NullOr(OrchestrationV2ThreadOpens).pipe(
   Schema.catchDecoding(() => Effect.succeedSome(null)),
 );
 
+const HARNESS_INSTRUCTIONS_CUSTOM_MAX_LENGTH = 16_000;
+
+/**
+ * T3 Code's own model instructions for a thread: `default` sends them, `none` sends none, and
+ * `custom` sends the caller's text in their place. T3 Code's tools stay available in every mode.
+ * Absent means `default`.
+ */
+export const OrchestrationV2HarnessInstructions = Schema.Union([
+  Schema.Struct({ mode: Schema.Literal("default") }),
+  Schema.Struct({ mode: Schema.Literal("none") }),
+  Schema.Struct({
+    mode: Schema.Literal("custom"),
+    text: TrimmedNonEmptyString.check(Schema.isMaxLength(HARNESS_INSTRUCTIONS_CUSTOM_MAX_LENGTH)),
+  }),
+]);
+export type OrchestrationV2HarnessInstructions = typeof OrchestrationV2HarnessInstructions.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -460,6 +477,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+  harnessInstructions: Schema.optional(OrchestrationV2HarnessInstructions),
   lineage: OrchestrationV2AppThreadLineage,
   forkedFrom: Schema.NullOr(
     Schema.Union([
@@ -2959,6 +2977,7 @@ export const OrchestrationV2Command = Schema.Union([
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    harnessInstructions: Schema.optional(OrchestrationV2HarnessInstructions),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({
